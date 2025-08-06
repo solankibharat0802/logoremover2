@@ -12,6 +12,10 @@ const port = 3000;
 // Enable CORS for all origins (for development purposes)
 app.use(cors());
 
+// Increase payload size limit to handle larger numbers of videos
+app.use(express.json({ limit: '1gb' }));
+app.use(express.urlencoded({ limit: '1gb', extended: true }));
+
 // Create directories for uploads and processed files if they don't exist
 const uploadDir = path.join(__dirname, 'uploads');
 const processedDir = path.join(__dirname, 'processed_videos');
@@ -33,7 +37,10 @@ const upload = multer({ storage: storage });
 app.use('/downloads', express.static(processedDir));
 
 // API endpoint for video processing
-app.post('/process-video', upload.fields([{ name: 'videos', maxCount: 5 }, { name: 'logo', maxCount: 1 }]), async (req, res) => {
+app.post('/process-video', upload.fields([
+  { name: 'videos', maxCount: 25 }, // Updated maxCount to 25
+  { name: 'logo', maxCount: 1 }
+]), async (req, res) => {
   const videoFiles = req.files.videos;
   const logoFile = req.files.logo ? req.files.logo[0] : null;
   const logoPosition = req.body.logoPosition ? JSON.parse(req.body.logoPosition) : { x: 10, y: 10 };
@@ -52,10 +59,6 @@ app.post('/process-video', upload.fields([{ name: 'videos', maxCount: 5 }, { nam
       const outputVideoPath = path.join(processedDir, outputFileName);
 
       // FFmpeg command to overlay logo
-      // Note: The overlay coordinates need to be dynamic based on the frontend's logoPosition
-      // For simplicity, we'll use a fixed position here.
-      // A more advanced solution would parse logoPosition.x and logoPosition.y
-      // and convert them into FFmpeg filter syntax.
       const overlayFilter = `[0:v][1:v]overlay=${logoPosition.x}:${logoPosition.y}`;
 
       await new Promise((resolve, reject) => {
@@ -71,7 +74,7 @@ app.post('/process-video', upload.fields([{ name: 'videos', maxCount: 5 }, { nam
               originalName: videoFile.originalname,
               filename: outputFileName
             });
-            // Clean up uploaded files after processing
+            // Clean up uploaded video file after processing
             fs.unlink(inputVideoPath, (err) => {
               if (err) console.error(`Error deleting video file ${inputVideoPath}:`, err);
             });
@@ -93,11 +96,13 @@ app.post('/process-video', upload.fields([{ name: 'videos', maxCount: 5 }, { nam
 
   } catch (error) {
     // Ensure uploaded files are cleaned up even on error
-    videoFiles.forEach(file => {
-      fs.unlink(file.path, (err) => {
-        if (err) console.error(`Error deleting video file ${file.path} on error:`, err);
+    if (videoFiles) {
+      videoFiles.forEach(file => {
+        fs.unlink(file.path, (err) => {
+          if (err) console.error(`Error deleting video file ${file.path} on error:`, err);
+        });
       });
-    });
+    }
     if (logoFile) {
       fs.unlink(logoFile.path, (err) => {
         if (err) console.error(`Error deleting logo file ${logoFile.path} on error:`, err);
